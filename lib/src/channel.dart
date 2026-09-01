@@ -44,7 +44,8 @@ class DesktopDrop {
   ///
   /// If [bookmark] is empty, this function returns `false` and does not
   /// invoke the platform call. Promise files written under your container do
-  /// not require security-scoped access.
+  /// not require security-scoped access, which is also why this is a no-op on
+  /// iOS/iPadOS, where every dropped item is copied into your container.
   Future<bool> startAccessingSecurityScopedResource(
       {required Uint8List bookmark}) async {
     if (bookmark.isEmpty) return false;
@@ -102,6 +103,9 @@ class DesktopDrop {
         );
         _offset = null;
         break;
+      // iOS and macOS share one native implementation. The macOS-only name it
+      // replaced is still accepted, so a stale native build keeps working.
+      case "performOperation_darwin":
       case "performOperation_macos":
         final items = (call.arguments as List).cast<Map>();
         _notifyEvent(

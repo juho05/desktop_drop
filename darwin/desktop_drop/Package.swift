@@ -6,6 +6,7 @@ import PackageDescription
 let package = Package(
     name: "desktop_drop",
     platforms: [
+        .iOS("15.0"),
         .macOS("10.13")
     ],
     products: [

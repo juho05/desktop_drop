@@ -14,10 +14,19 @@ A new flutter plugin project.
   s.author           = { 'Your Company' => 'email@example.com' }
   s.source           = { :path => '.' }
   s.source_files     = 'desktop_drop/Sources/desktop_drop/**/*.{h,m,swift}'
-  s.dependency 'FlutterMacOS'
   s.resource_bundles = {'desktop_drop_privacy' => ['desktop_drop/Sources/desktop_drop/PrivacyInfo.xcprivacy']}
 
-  s.platform = :osx, '10.13'
-  s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
+  # iOS and macOS share this source tree; the implementations are selected with
+  # `#if os(...)` in DesktopDropPlugin+iOS.swift / DesktopDropPlugin+macOS.swift.
+  s.ios.deployment_target = '15.0'
+  s.osx.deployment_target = '10.13'
+
+  s.ios.dependency 'Flutter'
+  s.osx.dependency 'FlutterMacOS'
+
+  # Flutter.framework does not contain a i386 slice.
+  s.ios.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES', 'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386' }
+  s.osx.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
+
   s.swift_version = '5.0'
 end

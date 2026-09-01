@@ -26,6 +26,10 @@ flutter:
     platforms:
       macos:
         pluginClass: DesktopDropPlugin
+        sharedDarwinSource: true
+      ios:
+        pluginClass: DesktopDropPlugin
+        sharedDarwinSource: true
       linux:
         pluginClass: DesktopDropPlugin
       windows:

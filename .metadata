@@ -18,6 +18,9 @@ migration:
     - platform: android
       create_revision: 2524052335ec76bb03e04ede244b071f1b86d190
       base_revision: 2524052335ec76bb03e04ede244b071f1b86d190
+    - platform: ios
+      create_revision: d3b14c876900e553bc736ca19295fc09e3853e8e
+      base_revision: d3b14c876900e553bc736ca19295fc09e3853e8e
     - platform: linux
       create_revision: 2524052335ec76bb03e04ede244b071f1b86d190
       base_revision: 2524052335ec76bb03e04ede244b071f1b86d190
