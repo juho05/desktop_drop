@@ -20,6 +20,16 @@ import 'package:cross_file/cross_file.dart';
 ///   copied into a per-drop folder inside your app's temporary directory.
 ///   [fromPromise] is therefore always true and [extraAppleBookmark] is always
 ///   null; no security-scoped access is needed to read the item.
+///
+/// Android specifics:
+/// - A drag usually hands over `content://` URIs, which are Storage Access
+///   Framework handles rather than paths and stay readable only while the
+///   drop's permission grant is held. Those items are copied into a per-drop
+///   folder below your app's cache directory before the drop is reported, and
+///   have [fromPromise] set to true. A `file://` URI is passed through in
+///   place, with [fromPromise] false.
+/// - The plugin never deletes the copies; clean up the `Drops` folder in your
+///   cache directory once you are done with the files.
 abstract class DropItem extends XFile {
   /// Security-scoped bookmark bytes for the dropped item (macOS only).
   ///

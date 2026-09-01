@@ -93,12 +93,36 @@ class DesktopDrop {
         _notifyEvent(DropExitEvent(location: _offset ?? Offset.zero));
         _offset = null;
         break;
+      // Windows, and Android builds from before dropped content was copied
+      // into the cache directory.
       case "performOperation":
         final paths = (call.arguments as List).cast<String>();
         _notifyEvent(
           DropDoneEvent(
             location: _offset ?? Offset.zero,
             files: paths.map((e) => DropItemFile(e)).toList(),
+          ),
+        );
+        _offset = null;
+        break;
+      case "performOperation_android":
+        final items = (call.arguments as List).cast<Map>();
+        _notifyEvent(
+          DropDoneEvent(
+            location: _offset ?? Offset.zero,
+            files: items.map((raw) {
+              final path = raw["path"] as String;
+              final isDir = (raw["isDirectory"] as bool?) ?? false;
+              final fromPromise = (raw["fromPromise"] as bool?) ?? false;
+              if (isDir) {
+                return DropItemDirectory(
+                  path,
+                  const [],
+                  fromPromise: fromPromise,
+                );
+              }
+              return DropItemFile(path, fromPromise: fromPromise);
+            }).toList(),
           ),
         );
         _offset = null;
