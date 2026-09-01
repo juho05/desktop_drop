@@ -153,7 +153,32 @@ void main() {
     expect(event.rawText, 'file:///home/user/a.txt\nfile:///home/user/b.txt\n');
   });
 
-  test('linux portal drop returns portal key in rawText with no files',
+  test('linux portal drop reports the paths the portal resolved', () async {
+    final events = <DropEvent>[];
+    void listener(DropEvent event) => events.add(event);
+    DesktopDrop.instance.addRawDropEventListener(listener);
+    addTearDown(
+        () => DesktopDrop.instance.removeRawDropEventListener(listener));
+
+    // The native plugin resolves the transfer key against
+    // org.freedesktop.portal.FileTransfer before the drop handler returns, and
+    // sends the paths it got back, the drop location, then the key itself.
+    await _invokePlatformMethod(const MethodCall('performOperation_portal', [
+      ['/run/user/1000/doc/abc123/file1.txt', '/run/user/1000/doc/def456/b.png'],
+      [100.0, 200.0],
+      'abc123portalkey456'
+    ]));
+
+    final event = events.single as DropDoneEvent;
+    expect(event.files.length, 2);
+    expect(event.files[0].path, '/run/user/1000/doc/abc123/file1.txt');
+    expect(event.files[1].path, '/run/user/1000/doc/def456/b.png');
+    expect(event.rawText, 'abc123portalkey456');
+    expect(event.location.dx, 100.0);
+    expect(event.location.dy, 200.0);
+  });
+
+  test('linux portal drop that resolved nothing still reports the key',
       () async {
     final events = <DropEvent>[];
     void listener(DropEvent event) => events.add(event);
@@ -161,10 +186,12 @@ void main() {
     addTearDown(
         () => DesktopDrop.instance.removeRawDropEventListener(listener));
 
-    // Portal key delivered via application/vnd.portal.filetransfer target
+    // RetrieveFiles can come back empty, e.g. when the drag source already
+    // stopped the transfer. The key is still handed to consumers as rawText.
     await _invokePlatformMethod(const MethodCall('performOperation_portal', [
-      'abc123portalkey456',
-      [100.0, 200.0]
+      <String>[],
+      [100.0, 200.0],
+      'abc123portalkey456'
     ]));
 
     final event = events.single as DropDoneEvent;
