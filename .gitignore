@@ -13,3 +13,8 @@ build/
 /pubspec.lock
 
 .vscode
+
+# Swift Package Manager
+.build/
+.swiftpm/
+!.gitkeep
