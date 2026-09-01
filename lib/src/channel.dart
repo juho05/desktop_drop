@@ -165,6 +165,7 @@ class DesktopDrop {
           files: paths.map((e) => DropItemFile(e)).toList(),
           rawText: text,
         ));
+        _offset = null;
         break;
       case "performOperation_portal":
         // The transfer key is resolved natively, before the drop handler

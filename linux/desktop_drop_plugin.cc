@@ -19,6 +19,22 @@ static gboolean ignoreNext = FALSE;
 
 G_DEFINE_TYPE(DesktopDropPlugin, desktop_drop_plugin, g_object_get_type())
 
+// GTK only advertises the portal targets when it could reach the portal, so a
+// drop that negotiates the portal target must be resolvable. The plugin adds
+// the target itself and has to apply the same gate, otherwise a portal drop
+// resolves to nothing instead of falling back to STRING or text/uri-list.
+static gboolean file_transfer_portal_available() {
+  g_autoptr(GDBusProxy) proxy = g_dbus_proxy_new_for_bus_sync(
+      G_BUS_TYPE_SESSION, G_DBUS_PROXY_FLAGS_NONE, nullptr,
+      "org.freedesktop.portal.Documents", "/org/freedesktop/portal/documents",
+      "org.freedesktop.portal.FileTransfer", nullptr, nullptr);
+  if (proxy == nullptr) {
+    return FALSE;
+  }
+  g_autofree gchar *owner = g_dbus_proxy_get_name_owner(proxy);
+  return owner != nullptr;
+}
+
 static gchar **retrieve_portal_files(const gchar *key) {
   g_autoptr(GError) error = nullptr;
   g_autoptr(GDBusConnection) bus =
@@ -36,7 +52,9 @@ static gchar **retrieve_portal_files(const gchar *key) {
       "/org/freedesktop/portal/documents",
       "org.freedesktop.portal.FileTransfer", "RetrieveFiles",
       g_variant_new("(sa{sv})", key, &options), G_VARIANT_TYPE("(as)"),
-      G_DBUS_CALL_FLAGS_NONE, 2000, nullptr, &error);
+      // Default timeout. The call may have to activate xdg-document-portal,
+      // which can take longer than a second on a cold session.
+      G_DBUS_CALL_FLAGS_NONE, -1, nullptr, &error);
   if (reply == nullptr) {
     g_warning("desktop_drop: RetrieveFiles failed: %s", error->message);
     return nullptr;
@@ -80,6 +98,13 @@ void on_drag_data_received(GtkWidget *widget, GdkDragContext *drag_context,
 
     g_autoptr(FlValue) paths = fl_value_new_list();
     for (gchar **file = files; file != nullptr && *file != nullptr; file++) {
+      // Filesystem paths are byte strings, not necessarily UTF-8. Passing an
+      // invalid one through makes the standard codec throw on the Dart side,
+      // which would discard the whole drop instead of a single file.
+      if (!g_utf8_validate(*file, -1, nullptr)) {
+        g_warning("desktop_drop: skipping path that is not valid UTF-8");
+        continue;
+      }
       fl_value_append_take(paths, fl_value_new_string(*file));
     }
     fl_value_append(args, paths);
@@ -94,11 +119,13 @@ void on_drag_data_received(GtkWidget *widget, GdkDragContext *drag_context,
                                   nullptr, nullptr, nullptr);
 }
 
-void on_drag_motion(GtkWidget *widget, GdkDragContext *drag_context,
-                    gint x, gint y, guint time, gpointer user_data) {
+// "drag-motion" returns gboolean. This is the only handler on the signal, so
+// its return value is what GTK sees. TRUE means the view accepts the drop.
+gboolean on_drag_motion(GtkWidget *widget, GdkDragContext *drag_context,
+                        gint x, gint y, guint time, gpointer user_data) {
   if (ignoreNext) {
     ignoreNext = FALSE;
-    return;
+    return TRUE;
   }
 
   auto *channel = static_cast<FlMethodChannel *>(user_data);
@@ -106,6 +133,7 @@ void on_drag_motion(GtkWidget *widget, GdkDragContext *drag_context,
   g_autoptr(FlValue) args = fl_value_new_float_list(point, 2);
   fl_method_channel_invoke_method(channel, "updated", args,
                                   nullptr, nullptr, nullptr);
+  return TRUE;
 }
 
 void on_drag_leave(GtkWidget *widget, GdkDragContext *drag_context, guint time, gpointer user_data) {
@@ -158,14 +186,23 @@ void desktop_drop_plugin_register_with_registrar(FlPluginRegistrar *registrar) {
       g_object_new(desktop_drop_plugin_get_type(), nullptr));
 
   auto *fl_view = fl_plugin_registrar_get_view(registrar);
-  // Register portal file transfer target FIRST (highest priority)
-  // then STRING, then URI targets
-  static GtkTargetEntry entries[] = {
-      {strdup("application/vnd.portal.filetransfer"), GTK_TARGET_OTHER_APP, 0},
-      {strdup("STRING"), GTK_TARGET_OTHER_APP, 0}
-  };
-  gtk_drag_dest_set(GTK_WIDGET(fl_view), GTK_DEST_DEFAULT_ALL, entries, 2, GDK_ACTION_COPY);
+  // GTK matches in destination list order, so register by descending
+  // preference: the portal transfer when it is reachable, then text/uri-list,
+  // then STRING as a last resort for sources that only export plain text.
+  GtkTargetEntry portal_entry = {
+      const_cast<gchar *>("application/vnd.portal.filetransfer"),
+      GTK_TARGET_OTHER_APP, 0};
+  gboolean use_portal = file_transfer_portal_available();
+  gtk_drag_dest_set(GTK_WIDGET(fl_view), GTK_DEST_DEFAULT_ALL,
+                    use_portal ? &portal_entry : nullptr, use_portal ? 1 : 0,
+                    GDK_ACTION_COPY);
   gtk_drag_dest_add_uri_targets(GTK_WIDGET(fl_view));
+
+  // gtk_target_list_add appends, unlike gtk_target_list_add_table which
+  // prepends the whole table, so STRING ends up last.
+  gtk_target_list_add(gtk_drag_dest_get_target_list(GTK_WIDGET(fl_view)),
+                      gdk_atom_intern_static_string("STRING"),
+                      GTK_TARGET_OTHER_APP, 0);
 
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   FlMethodChannel *channel =
