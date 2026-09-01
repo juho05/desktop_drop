@@ -36,11 +36,10 @@ class DropDoneDetails {
   /// f2c1ee0e-0547-4ea6-9c15-a9cf7dbfef98
   /// ```
   ///
-  /// The portal key is a token WITHOUT a URI scheme. It can be passed to
-  /// `org.freedesktop.portal.FileTransfer.RetrieveFiles` to obtain
-  /// sandbox-accessible paths. Lines with a scheme like `file://`,
-  /// `smb://`, or `http://` are URIs, not keys — distinguish by parsing
-  /// each line and checking `Uri.hasScheme`.
+  /// The portal key is reported for diagnostics only. It is already spent
+  /// by the time it reaches Dart, since the plugin resolves it natively and
+  /// the drag source stops the transfer as soon as the drop handler returns.
+  /// Use [files], not the key.
   ///
   /// Is `null` on platforms where raw text isn't exposed (Windows,
   /// macOS, or when the platform channel doesn't provide it).

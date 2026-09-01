@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:dbus/dbus.dart';
 import 'package:desktop_drop/src/drop_item.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -137,17 +136,24 @@ class DesktopDrop {
         final text = (call.arguments as List<dynamic>)[0] as String;
         final offset = ((call.arguments as List<dynamic>)[1] as List<dynamic>)
             .cast<double>();
-        final paths = const LineSplitter().convert(text).map((e) {
+        final paths = const LineSplitter()
+            .convert(text)
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .map((e) {
           try {
+            // KDE sends bare absolute paths instead of file:// URIs.
+            if (e.startsWith('/')) {
+              return e;
+            }
             final uri = Uri.tryParse(e);
             if (uri == null || !uri.hasScheme) {
-              // No scheme = likely a portal key
               return '';
             }
             if (uri.scheme == 'file') {
               return uri.toFilePath();
             }
-            // smb://, http://, etc. - keep as-is (not portal keys)
+            // smb://, http://, etc. keep as-is
             return e;
           } catch (error, stacktrace) {
             debugPrint('failed to parse linux path: $error $stacktrace');
@@ -161,19 +167,17 @@ class DesktopDrop {
         ));
         break;
       case "performOperation_portal":
-        // The portal target carries a one-time transfer key instead of
-        // file paths. Resolve it against org.freedesktop.portal.FileTransfer
-        // so consumers receive paths they can open directly.
-        final portalText = (call.arguments as List<dynamic>)[0] as String;
-        final portalOffset =
-            ((call.arguments as List<dynamic>)[1] as List<dynamic>)
-                .cast<double>();
-        final paths = await _resolvePortalFiles(portalText);
+        // The transfer key is resolved natively, before the drop handler
+        // returns, because the drag source stops the transfer right after.
+        final portalArgs = call.arguments as List<dynamic>;
+        final portalPaths = (portalArgs[0] as List<dynamic>).cast<String>();
+        final portalOffset = (portalArgs[1] as List<dynamic>).cast<double>();
         _notifyEvent(DropDoneEvent(
           location: Offset(portalOffset[0], portalOffset[1]),
-          files: paths.map((e) => DropItemFile(e)).toList(),
-          rawText: portalText,
+          files: portalPaths.map((e) => DropItemFile(e)).toList(),
+          rawText: portalArgs.length > 2 ? portalArgs[2] as String? : null,
         ));
+        _offset = null;
         break;
       case "performOperation_web":
         final results = (call.arguments as List)
@@ -188,39 +192,6 @@ class DesktopDrop {
         break;
       default:
         throw UnimplementedError('${call.method} not implement.');
-    }
-  }
-
-  /// Resolves an XDG FileTransfer portal key into document-portal paths.
-  ///
-  /// RetrieveFiles exports each dropped file for this application and
-  /// returns paths under /run/user/$UID/doc that are readable both inside
-  /// and outside a Flatpak sandbox. On any failure an empty list is
-  /// returned; rawText still carries the key for callers that implement
-  /// their own resolution.
-  Future<List<String>> _resolvePortalFiles(String key) async {
-    DBusClient? client;
-    try {
-      client = DBusClient.session();
-      final result = await client.callMethod(
-        destination: 'org.freedesktop.portal.Documents',
-        path: DBusObjectPath('/org/freedesktop/portal/documents'),
-        interface: 'org.freedesktop.portal.FileTransfer',
-        name: 'RetrieveFiles',
-        values: [DBusString(key), DBusDict.stringVariant({})],
-      );
-      if (result.values.isEmpty || result.values.first is! DBusArray) {
-        return const [];
-      }
-      return (result.values.first as DBusArray)
-          .children
-          .map((value) => value.asString())
-          .toList();
-    } catch (error) {
-      debugPrint('desktop_drop: failed to resolve portal transfer: $error');
-      return const [];
-    } finally {
-      await client?.close();
     }
   }
 

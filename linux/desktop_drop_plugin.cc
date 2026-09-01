@@ -1,6 +1,7 @@
 #include "include/desktop_drop/desktop_drop_plugin.h"
 
 #include <flutter_linux/flutter_linux.h>
+#include <gio/gio.h>
 #include <gtk/gtk.h>
 #include <stdlib.h>
 #include <sys/utsname.h>
@@ -18,17 +19,45 @@ static gboolean ignoreNext = FALSE;
 
 G_DEFINE_TYPE(DesktopDropPlugin, desktop_drop_plugin, g_object_get_type())
 
+static gchar **retrieve_portal_files(const gchar *key) {
+  g_autoptr(GError) error = nullptr;
+  g_autoptr(GDBusConnection) bus =
+      g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, &error);
+  if (bus == nullptr) {
+    g_warning("desktop_drop: no session bus: %s", error->message);
+    return nullptr;
+  }
+
+  GVariantBuilder options;
+  g_variant_builder_init(&options, G_VARIANT_TYPE_VARDICT);
+
+  g_autoptr(GVariant) reply = g_dbus_connection_call_sync(
+      bus, "org.freedesktop.portal.Documents",
+      "/org/freedesktop/portal/documents",
+      "org.freedesktop.portal.FileTransfer", "RetrieveFiles",
+      g_variant_new("(sa{sv})", key, &options), G_VARIANT_TYPE("(as)"),
+      G_DBUS_CALL_FLAGS_NONE, 2000, nullptr, &error);
+  if (reply == nullptr) {
+    g_warning("desktop_drop: RetrieveFiles failed: %s", error->message);
+    return nullptr;
+  }
+
+  gchar **files = nullptr;
+  g_variant_get(reply, "(^as)", &files);
+  return files;
+}
+
 void on_drag_data_received(GtkWidget *widget, GdkDragContext *drag_context,
                            gint x, gint y, GtkSelectionData *sdata, guint info,
                            guint time, gpointer user_data) {
   auto *channel = static_cast<FlMethodChannel *>(user_data);
   const gchar *method_name = "performOperation_linux";
 
-  // The portal target carries a one-time transfer key instead of URIs.
-  // Send it through its own method so Dart knows what it received.
+  // The portal target carries a transfer key instead of URIs.
   g_autofree gchar *target_name = gdk_atom_name(gtk_selection_data_get_target(sdata));
-  if (target_name != nullptr &&
-      strcmp(target_name, "application/vnd.portal.filetransfer") == 0) {
+  gboolean is_portal = target_name != nullptr &&
+                       strcmp(target_name, "application/vnd.portal.filetransfer") == 0;
+  if (is_portal) {
     method_name = "performOperation_portal";
   }
 
@@ -42,8 +71,25 @@ void on_drag_data_received(GtkWidget *widget, GdkDragContext *drag_context,
 
   double point[] = {double(x), double(y)};
   g_autoptr(FlValue) args = fl_value_new_list();
-  fl_value_append(args, fl_value_new_string(payload));
-  fl_value_append(args, fl_value_new_float_list(point, 2));
+
+  if (is_portal) {
+    // Resolve before returning. GTK calls gtk_drag_finish() once this handler
+    // returns and the drag source then drops the transfer.
+    g_strstrip(payload);
+    g_auto(GStrv) files = retrieve_portal_files(payload);
+
+    g_autoptr(FlValue) paths = fl_value_new_list();
+    for (gchar **file = files; file != nullptr && *file != nullptr; file++) {
+      fl_value_append_take(paths, fl_value_new_string(*file));
+    }
+    fl_value_append(args, paths);
+    fl_value_append_take(args, fl_value_new_float_list(point, 2));
+    fl_value_append_take(args, fl_value_new_string(payload));
+  } else {
+    fl_value_append_take(args, fl_value_new_string(payload));
+    fl_value_append_take(args, fl_value_new_float_list(point, 2));
+  }
+
   fl_method_channel_invoke_method(channel, method_name, args,
                                   nullptr, nullptr, nullptr);
 }

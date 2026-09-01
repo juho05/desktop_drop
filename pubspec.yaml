@@ -1,5 +1,4 @@
 name: desktop_drop
-resolution: workspace
 description: A plugin which allows user dragging files to your flutter desktop applications.
 version: 0.8.3
 homepage: https://github.com/MixinNetwork/flutter-plugins/tree/main/packages/desktop_drop
@@ -9,7 +8,6 @@ environment:
   flutter: ">=3.0.0"
 
 dependencies:
-  dbus: ^0.7.10
   flutter:
     sdk: flutter
   flutter_web_plugins:
