@@ -1,6 +1,4 @@
-# desktop_drop
-
-[![Pub](https://img.shields.io/pub/v/desktop_drop.svg)](https://pub.dev/packages/desktop_drop)
+# desktop_drop fork
 
 A plugin which allows user dragging files to your flutter desktop applications.
 
