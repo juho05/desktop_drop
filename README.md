@@ -81,6 +81,26 @@ On iPad, dropping from another app requires that app to be in Split View, Slide
 Over or Stage Manager. On iPhone, dragging between apps is available from
 iOS 15 onwards; dragging within your own app works everywhere.
 
+## Receiving cache
+
+Android, iOS/iPadOS and macOS hand part of a drop over as bytes rather than as
+a path your app can already read, so the plugin writes those items into a
+`Drops` folder below the app's cache directory (Android) or temporary directory
+(Apple platforms) — the items reported with `DropItem.fromPromise` set. They
+stay there until you say otherwise, because only your app knows when it has
+finished reading them:
+
+```dart
+await DesktopDrop.instance.clearReceivingCache();
+```
+
+That deletes the `Drops` folder and nothing else: items dropped in place, such
+as a Finder drag on macOS or a `file://` URI on Android, are the user's own
+files and are never touched. On Linux, Windows and the web there is no
+receiving cache and the call does nothing. Clear it while no drop is in flight,
+since an item still being copied can otherwise be reported with a path that is
+already gone.
+
 ## LICENSE
 
 see LICENSE file

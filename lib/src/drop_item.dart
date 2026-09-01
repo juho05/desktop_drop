@@ -28,8 +28,8 @@ import 'package:cross_file/cross_file.dart';
 ///   folder below your app's cache directory before the drop is reported, and
 ///   have [fromPromise] set to true. A `file://` URI is passed through in
 ///   place, with [fromPromise] false.
-/// - The plugin never deletes the copies; clean up the `Drops` folder in your
-///   cache directory once you are done with the files.
+/// - The plugin never deletes the copies on its own; call
+///   [DesktopDrop.clearReceivingCache] once you are done with the files.
 abstract class DropItem extends XFile {
   /// Security-scoped bookmark bytes for the dropped item (macOS only).
   ///

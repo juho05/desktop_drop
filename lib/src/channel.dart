@@ -71,6 +71,36 @@ class DesktopDrop {
     return result;
   }
 
+  /// Delete the copies the plugin made of received content.
+  ///
+  /// Android, iOS/iPadOS and macOS hand part of a drop over as bytes instead
+  /// of as a path the app can already read, so those items are written into a
+  /// `Drops` folder below the app's cache directory (Android) or temporary
+  /// directory (Apple platforms) and reported from there: they are the items
+  /// with [DropItem.fromPromise] set. Nothing removes them again, because only
+  /// the app knows when it is done reading them, so call this once the files
+  /// are no longer in use.
+  ///
+  /// Only that folder is deleted. Items dropped in place — a Finder drag on
+  /// macOS, a `file://` URI on Android, every drop on Linux and Windows — are
+  /// the user's own files and are never touched, and on a platform without a
+  /// receiving cache this is a no-op.
+  ///
+  /// Clear the cache while no drop is in flight: an item still being copied
+  /// when the cache is cleared can be reported with a path that is already
+  /// gone.
+  Future<void> clearReceivingCache() async {
+    // Web keeps a dropped file's bytes in memory rather than on disk, and its
+    // channel answers every call with an 'Unimplemented' PlatformException.
+    if (UniversalPlatform.isWeb) return;
+    try {
+      await _channel.invokeMethod<void>("clearReceivingCache");
+    } on MissingPluginException {
+      // Linux and Windows report the user's own paths and implement no method
+      // calls at all. A native build older than this method lands here too.
+    }
+  }
+
   Future<void> _handleMethodChannel(MethodCall call) async {
     switch (call.method) {
       case "entered":

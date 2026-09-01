@@ -13,13 +13,22 @@ enum DropLog {
 
 /// Where items handed over as bytes are written: macOS file promises, and
 /// every item dropped on iOS.
+///
+/// Nothing here is removed on its own — the app owns the copies once a drop is
+/// reported, and only it knows when they are no longer in use — so it empties
+/// the folder through `clear`.
 enum DropDestination {
+  /// The single folder every copy is written below, so that clearing the cache
+  /// is one directory removal and can never reach a file dropped in place.
+  static var base: URL {
+    FileManager.default.temporaryDirectory.appendingPathComponent("Drops", isDirectory: true)
+  }
+
   /// Create a per-drop destination directory, so that separate drops of the
   /// same file name cannot collide.
   static func makeUnique() -> URL {
     let fileManager = FileManager.default
-    let base = fileManager.temporaryDirectory
-      .appendingPathComponent("Drops", isDirectory: true)
+    let base = Self.base
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.dateFormat = "yyyyMMdd_HHmmss_SSS'Z'"
@@ -43,6 +52,27 @@ enum DropDestination {
     let fallback = base.appendingPathComponent("\(stamp)_\(UUID().uuidString)", isDirectory: true)
     try? fileManager.createDirectory(at: fallback, withIntermediateDirectories: true, attributes: nil)
     return fallback
+  }
+
+  /// Delete every copy written for a drop, then call [completion] on the main
+  /// queue.
+  ///
+  /// Only [base] is removed, so a macOS drop of a real file URL — the user's
+  /// own document, reported where it lives — is never touched. The removal can
+  /// walk a large tree, so it runs off the main queue.
+  static func clear(completion: @escaping () -> Void) {
+    DispatchQueue.global(qos: .utility).async {
+      let fileManager = FileManager.default
+      let base = Self.base
+      if fileManager.fileExists(atPath: base.path) {
+        do {
+          try fileManager.removeItem(at: base)
+        } catch {
+          DropLog.warn("failed to clear the receiving cache: \(error)")
+        }
+      }
+      DispatchQueue.main.async(execute: completion)
+    }
   }
 }
 

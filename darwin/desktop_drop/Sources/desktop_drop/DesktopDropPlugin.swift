@@ -55,6 +55,10 @@ public class DesktopDropPlugin: NSObject, FlutterPlugin {
     case "stopAccessingSecurityScopedResource":
       Self.bookmarkedURL(from: call.arguments)?.stopAccessingSecurityScopedResource()
       result(true)
+    case "clearReceivingCache":
+      // Drops the app is done with: the copies of promised items, and on iOS
+      // of every item. Items reported in place stay where the user keeps them.
+      DropDestination.clear { result(nil) }
     default:
       result(FlutterMethodNotImplemented)
     }

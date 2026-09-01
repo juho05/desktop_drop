@@ -34,9 +34,9 @@ class DesktopDropPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
         private const val TAG = "DesktopDropPlugin"
 
         /// Directory below the app's cache dir that dropped items are copied
-        /// into. Nothing here is ever removed by the plugin: the app owns the
-        /// copies once a drop is reported, and only it knows when they are no
-        /// longer in use.
+        /// into. Nothing here is removed on its own: the app owns the copies
+        /// once a drop is reported, and only it knows when they are no longer
+        /// in use, so it empties the folder through `clearReceivingCache`.
         private const val DROPS_DIR = "Drops"
     }
 
@@ -44,6 +44,10 @@ class DesktopDropPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
 
     private var dragView: View? = null
     private var activity: Activity? = null
+
+    /// The application context, kept for as long as the engine is attached:
+    /// the cache directory is reachable without an activity.
+    private var context: Context? = null
 
     /// Dropped content is copied off the main thread; a drag listener that
     /// blocks freezes the drag animation of the app being dragged from.
@@ -249,16 +253,43 @@ class DesktopDropPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
     override fun onAttachedToEngine(@NonNull flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, "desktop_drop")
         channel?.setMethodCallHandler(this)
+        context = flutterPluginBinding.applicationContext
         executor = Executors.newSingleThreadExecutor()
     }
 
     override fun onMethodCall(@NonNull call: MethodCall, @NonNull result: Result) {
-        result.notImplemented()
+        when (call.method) {
+            "clearReceivingCache" -> clearReceivingCache(result)
+            else -> result.notImplemented()
+        }
+    }
+
+    /// Delete the copies made of dropped content, and nothing else: only
+    /// [DROPS_DIR] is removed, so items dropped as `file://` URIs — the user's
+    /// own files, reported in place — are left alone.
+    private fun clearReceivingCache(result: Result) {
+        val context = context
+        val executor = executor
+        if (context == null || executor == null) {
+            // The engine is detaching; no copy can be running either.
+            result.success(null)
+            return
+        }
+        val drops = File(context.cacheDir, DROPS_DIR)
+        // Queued behind the copies of any drop still in flight, so that a
+        // half-written drop cannot survive the clear.
+        executor.execute {
+            if (!drops.deleteRecursively() && drops.exists()) {
+                Log.w(TAG, "clearReceivingCache: could not delete all of $drops")
+            }
+            mainHandler.post { result.success(null) }
+        }
     }
 
     override fun onDetachedFromEngine(@NonNull binding: FlutterPlugin.FlutterPluginBinding) {
         channel?.setMethodCallHandler(null)
         channel = null
+        context = null
         // Copies already in flight still run to completion, so that the
         // permission each one holds is released.
         executor?.shutdown()
