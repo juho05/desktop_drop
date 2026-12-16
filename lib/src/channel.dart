@@ -254,9 +254,20 @@ class DesktopDrop {
     }
   }
 
+  // One failing listener must not keep the event from the others.
   void _notifyEvent(DropEvent event) {
-    for (final listener in _listeners) {
-      listener(event);
+    for (final listener in _listeners.toList()) {
+      if (!_listeners.contains(listener)) continue;
+      try {
+        listener(event);
+      } catch (e, s) {
+        FlutterError.reportError(FlutterErrorDetails(
+          exception: e,
+          stack: s,
+          library: 'desktop_drop',
+          context: ErrorDescription('while notifying a drop event listener'),
+        ));
+      }
     }
   }
 

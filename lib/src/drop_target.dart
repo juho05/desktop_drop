@@ -136,7 +136,9 @@ class _DropTargetState extends State<DropTarget> {
 
   void _onDropEvent(DropEvent event) {
     final renderBox = context.findRenderObject() as RenderBox?;
-    if (renderBox == null) {
+    // A target on a page that was built below the current one but never shown
+    // has no size yet, and can't be under the pointer anyway.
+    if (renderBox == null || !renderBox.hasSize) {
       return;
     }
     final globalPosition = _scaleHoverPoint(context, event.location);
